@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>靈魂拷問 - 深度卡牌遊戲</title>
+    <style>
+        /* ================= 核心設計系統 ================= */
+        :root {
+            /* --- 派對模式 (冷色調) --- */
+            --bg-gradient: linear-gradient(135deg, #2c3e50 0%, #000000 100%);
+            --glass-bg: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --card-bg: #1e272e;
+            --text-main: #ecf0f1;
+            --text-sub: #bdc3c7;
+            --primary: #00b894;
+            --primary-gradient: linear-gradient(45deg, #00b894, #0984e3);
+            --secondary: #0984e3;
+            --radius-box: 16px;
+            --radius-btn: 12px;
+            --shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+            --font-family: "Helvetica Neue", Arial, sans-serif;
+        }
+
+        /* --- 情侶模式 (暖色調) --- */
+        body.love-mode {
+            --bg-gradient: linear-gradient(135deg, #fff0f5 0%, #fff5e6 100%);
+            --glass-bg: rgba(255, 255, 255, 0.8);
+            --glass-border: rgba(255, 255, 255, 0.6);
+            --card-bg: #ffffff;
+            --text-main: #6c5ce7;
+            --text-sub: #a29bfe;
+            --primary: #e84393;
+            --primary-gradient: linear-gradient(45deg, #ff9a9e 0%, #fad0c4 99%, #fad0c4 100%);
+            --secondary: #fd79a8;
+            --radius-box: 30px;
+            --radius-btn: 50px;
+            --shadow: 0 10px 40px rgba(255, 107, 129, 0.15);
+            --font-family: "PingFang TC", "Microsoft JhengHei", serif;
+        }
+
+        /* ================= 基礎佈局 ================= */
+        body {
+            font-family: var(--font-family);
+            background: var(--bg-gradient);
+            background-attachment: fixed;
+            margin: 0; padding: 20px; padding-bottom: 60px;
+            display: flex; flex-direction: column; align-items: center;
+            min-height: 100vh; color: var(--text-main);
+            box-sizing: border-box; transition: all 0.8s ease-in-out;
+        }
+
+        .container { width: 100%; max-width: 420px; text-align: center; position: relative; z-index: 1; }
+        .hidden { display: none !important; }
+
+        /* 浮水印 */
+        .watermark {
+            position: fixed; bottom: 15px; left: 0; width: 100%; text-align: center;
+            font-size: 12px; color: var(--text-sub); opacity: 0.3; pointer-events: none;
+            letter-spacing: 2px; z-index: 9999;
+        }
+
+        /* 卡片容器 */
+        .landing-card, .setup-card, .vow-card, .end-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius-box); padding: 40px 25px;
+            box-shadow: var(--shadow); animation: fadeIn 0.6s ease-out;
+            margin-bottom: 20px; position: relative; overflow: hidden;
+        }
+
+        .logo { font-size: 60px; margin-bottom: 15px; display: block; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.1)); }
+        .title { color: var(--text-main); font-size: 28px; margin: 0 0 5px 0; font-weight: 800; letter-spacing: 1px; }
+        .subtitle { color: var(--text-sub); font-size: 14px; margin-bottom: 30px; letter-spacing: 1px; font-weight: 300; }
+
+        /* 輸入與按鈕 */
+        input { 
+            padding: 15px; background: var(--glass-bg); border: 1px solid var(--glass-border);
+            color: var(--text-main); border-radius: var(--radius-btn); 
+            font-size: 18px; width: 85%; text-align: center; margin-bottom: 20px; outline: none; 
+        }
+        .name-input { width: 90%; margin-bottom: 10px; font-size: 16px; padding: 12px; }
+
+        button {
+            background: var(--primary-gradient); color: white; border: none; padding: 16px 30px; 
+            border-radius: var(--radius-btn); font-size: 18px; font-weight: bold; cursor: pointer; width: 100%; margin-top: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2); transition: transform 0.2s;
+        }
+        button:active { transform: scale(0.96); }
+        .btn-mode { background: transparent; border: 1px solid var(--text-sub); color: var(--text-sub); box-shadow: none; }
+        .btn-love-start { background: linear-gradient(45deg, #ff9a9e 0%, #fad0c4 99%, #fad0c4 100%); color: #fff; }
+
+        /* ================= 翻轉卡片系統 ================= */
+        .flip-card-container {
+            background-color: transparent; width: 100%; height: 420px; /* 稍微加高以容納內容 */
+            perspective: 1000px; margin-bottom: 20px;
+        }
+        .flip-card-inner {
+            position: relative; width: 100%; height: 100%; text-align: center;
+            transition: transform 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform-style: preserve-3d; border-radius: 25px; 
+        }
+        .flip-card-container.flipped .flip-card-inner { transform: rotateY(180deg); }
+        
+        .flip-card-front, .flip-card-back {
+            position: absolute; width: 100%; height: 100%;
+            -webkit-backface-visibility: hidden; backface-visibility: hidden;
+            border-radius: 25px; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; padding: 20px; box-sizing: border-box;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.2);
+        }
+
+        /* --- 派對模式卡片 --- */
+        .party-front { background: linear-gradient(135deg, #00b894, #00cec9); color: white; border: 1px solid rgba(255,255,255,0.2); }
+        .party-back { background: linear-gradient(135deg, #2d3436, #636e72); color: white; transform: rotateY(180deg); border: 1px solid rgba(255,255,255,0.1); }
+        
+        /* --- 情侶模式卡片 (正面) --- */
+        .love-front { background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%); color: white; border: 4px solid white; }
+        
+        /* --- 情侶模式卡片 (背面 - 4種等級顏色) --- */
+        .love-back { 
+            /* 預設背景，會被 JS 覆蓋 */
+            background: #fff; 
+            color: #2d3436; transform: rotateY(180deg); border: 6px solid #fff; 
+            box-shadow: inset 0 0 30px rgba(0,0,0,0.05);
+        }
+
+        /* Level 1: 清爽薄荷 (綠) */
+        .card-lvl-1 { background: linear-gradient(135deg, #e0f9b5 0%, #cbf2d6 100%); color: #2d3436; }
+        /* Level 2: 寧靜海洋 (藍) */
+        .card-lvl-2 { background: linear-gradient(135deg, #d4fc79 0%, #96e6a1 100%); background: linear-gradient(135deg, #c2e9fb 0%, #a1c4fd 100%); color: #1e3799; }
+        /* Level 3: 神秘靈魂 (紫) */
+        .card-lvl-3 { background: linear-gradient(135deg, #e0c3fc 0%, #8ec5fc 100%); color: #5f27cd; }
+        /* Level 4: 熱情親密 (粉紅/紅) */
+        .card-lvl-4 { background: linear-gradient(135deg, #ff9a9e 0%, #fad0c4 100%); color: #b33939; }
+
+        /* 標題樣式 (卡片內) */
+        .level-title-badge {
+            font-size: 18px; font-weight: 800; 
+            padding: 8px 20px; border-radius: 50px;
+            background: rgba(255,255,255,0.6); 
+            backdrop-filter: blur(5px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            display: inline-block;
+            letter-spacing: 1px;
+        }
+
+        .q-text-style { font-size: 22px; font-weight: bold; line-height: 1.5; margin: 0; }
+        .sub-text-style { font-size: 16px; margin-top: 20px; padding: 5px 15px; border-radius: 20px; font-weight: bold; }
+        
+        /* 派對模式分數按鈕 */
+        .score-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; width: 100%; animation: fadeIn 0.5s ease-out; }
+        .score-btn { padding: 15px 5px; border-radius: 12px; font-size: 16px; font-weight: bold; border: none; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .btn-skip { background-color: #636e72; grid-column: span 2; width: 100%; }
+        .btn-ok { background-color: #74b9ff; }
+        .btn-good { background-color: #0984e3; }
+        .btn-mvp { background: linear-gradient(45deg, #fd79a8, #e84393); grid-column: span 2; width: 100%; }
+        .score-desc { font-size: 12px; font-weight: normal; opacity: 0.9; margin-left: 5px; display: inline-block; }
+
+        /* 戰績表 */
+        .rank-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 15px; border-bottom: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); margin-bottom: 8px; border-radius: 8px; }
+        .rank-item.loser { background-color: var(--accent); color: #2d3436; font-weight: bold; }
+        .rank-score { font-family: monospace; font-size: 18px; font-weight: bold; color: var(--primary); }
+        .rank-item.loser .rank-score { color: #d63031; }
+
+        /* 狀態列 (修復手機版跑版問題) */
+        .status-bar { 
+            background: var(--glass-bg); 
+            padding: 10px 15px; /* 減少左右 padding */
+            border-radius: 50px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; /* 垂直置中 */
+            width: 100%; 
+            max-width: 100%; /* 確保不超過容器 */
+            margin-bottom: 20px; 
+            font-size: 13px; /* 手機版字體稍微縮小 */
+            font-weight: bold; 
+            backdrop-filter: blur(5px); 
+            border: 1px solid var(--glass-border); 
+            box-sizing: border-box; /* 關鍵：包含 padding 在寬度內 */
+        }
+
+        /* 誓言與彩蛋 */
+        .vow-text { font-style: italic; line-height: 2; margin: 20px 0; border-left: 3px solid var(--primary); padding-left: 20px; text-align: left; }
+        .blessing-quote { font-size: 18px; font-weight: bold; line-height: 1.6; margin: 20px 0; font-family: "Georgia", serif; }
+        .tag { position: absolute; top: 15px; right: 15px; font-size: 12px; padding: 4px 10px; border-radius: 8px; font-weight: bold; color: white; }
+        .tag-easy { background-color: #00b894; }
+        .tag-hard { background-color: #d63031; }
+        .tag-event { background-color: #f1c40f; color: #333; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+    <div class="watermark">Designed by 刁民工作訪</div>
+
+    <div class="container">
+        
+        <!-- 首頁 -->
+        <div id="landing-screen" class="landing-card">
+            <span class="logo">🃏</span>
+            <h1 class="title">靈魂拷問</h1>
+            <p class="subtitle">最親密的卡牌遊戲</p>
+            <div style="text-align: left; margin-bottom: 30px;">
+                <div style="background:var(--glass-bg); padding:15px; border-radius:12px; margin-bottom:10px; border:1px solid var(--glass-border);">
+                    <h3 style="margin:0 0 5px 0; color:var(--primary);">🧩 派對模式</h3>
+                    <p style="margin:0; font-size:13px; color:var(--text-sub);">策略翻牌、積分對戰、友情考驗。</p>
+                </div>
+                <div style="background:var(--glass-bg); padding:15px; border-radius:12px; border:1px solid var(--glass-border);">
+                    <h3 style="margin:0 0 5px 0; color:#e84393;">💖 伴侶模式</h3>
+                    <p style="margin:0; font-size:13px; color:var(--text-sub);">40道靈魂問答 + 親密接觸指令。</p>
+                </div>
+            </div>
+            <button class="btn-start" onclick="goToSetupCount()">🧩 進入派對模式</button>
+            <button class="btn-love-start" onclick="goToCoupleSetup()">💖 進入伴侶模式</button>
+        </div>
+
+        <!-- ================= 派對模式 (Party Mode) ================= -->
+        
+        <div id="setup-count-screen" class="setup-card hidden">
+            <h2 style="color: var(--primary);">👥 玩家人數</h2>
+            <br><input type="number" id="player-count" placeholder="例如: 4" min="2">
+            <button onclick="goToSetupNames()">下一步</button>
+            <button class="btn-mode" style="margin-top:10px; border:none;" onclick="location.reload()">回首頁</button>
+        </div>
+
+        <div id="setup-names-screen" class="setup-card hidden">
+            <h2 style="color: var(--primary);">📝 玩家代號</h2>
+            <div id="name-inputs-container" style="max-height: 200px; overflow-y: auto; margin-bottom: 20px;"></div>
+            <button class="btn-mode" onclick="startGame(3)">⚡ 速戰速決 (3局)</button>
+            <button class="btn-mode" onclick="startGame(5)">🔥 深度策略 (5局)</button>
+        </div>
+
+        <div id="game-screen" class="hidden">
+            <div class="status-bar">
+                <div><span class="round-badge" style="background:var(--secondary); color:white; padding:2px 8px; border-radius:5px;" id="round-badge">R1</span> <span id="round-theme">破冰</span></div>
+                <span id="player-display">輪到: 玩家 1</span>
+            </div>
+            
+            <!-- 派對翻牌區 -->
+            <div class="flip-card-container" id="party-card-container">
+                <div class="flip-card-inner">
+                    <div class="flip-card-front party-front">
+                        <h2 style="font-size: 50px; margin: 0;">🔮</h2>
+                        <p style="font-weight:bold; margin-top:15px;">點擊抽取命運卡牌</p>
+                        <button onclick="drawPartyCard()" style="margin-top:20px; background:rgba(0,0,0,0.2); width:auto; padding:10px 30px;">抽取</button>
+                    </div>
+                    <div class="flip-card-back party-back">
+                        <span id="q-tag" class="tag"></span>
+                        <h2 id="q-text" class="q-text-style">問題</h2>
+                        <div id="sub-card" class="hidden" style="background:rgba(255,255,255,0.1); padding:10px; border-radius:10px; margin-top:15px; width:100%;">
+                            <p style="font-size:12px; margin:0; color:#bdc3c7;">👇 執行指令：</p>
+                            <h3 id="sub-q-text" style="margin:5px 0; color:#fff;">附屬題目</h3>
+                        </div>
+                        <p id="speed-hint" class="hidden" style="color: #ffeaa7; font-size: 12px; margin-top: 10px;">(請大聲唸出題目，看誰先舉手！)</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 派對控制區 -->
+            <div id="party-controls" class="hidden">
+                <div id="winner-selector" class="hidden" style="margin-bottom:10px;">
+                    <p style="font-size:14px; color:var(--text-sub);">選擇目標：</p>
+                    <div id="player-buttons" style="display:flex; flex-wrap:wrap; gap:5px; justify-content:center;"></div>
+                </div>
+
+                <div class="score-grid" id="score-buttons">
+                    <button class="score-btn btn-skip" onclick="submitScore(0)">🏳️ 放棄 <span class="score-desc">(0分)</span></button>
+                    <button class="score-btn btn-ok" onclick="submitScore(1)">👌 誠實 <span class="score-desc">(1分)</span></button>
+                    <button class="score-btn btn-good" onclick="submitScore(2)">👏 共鳴 <span class="score-desc">(2分)</span></button>
+                    <button class="score-btn btn-mvp" onclick="submitScore(3)">🏆 Respect <span class="score-desc">(3分)</span></button>
+                </div>
+                
+                <div id="dare-buttons" class="hidden" style="display:flex; gap:10px; margin-top:10px;">
+                    <button class="score-btn btn-skip" onclick="submitScore(0)">❌ 放棄 (0分)</button>
+                    <button class="score-btn btn-good" style="background-color:#00b894;" onclick="submitScore(2)">✅ 完成 (+2分)</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="result-screen" class="hidden">
+            <h1 style="color: var(--primary);">🏆 最終戰績</h1>
+            <div id="scoreboard" style="padding: 10px; margin-bottom: 20px;"></div>
+            <div id="punishment-section" class="hidden">
+                <h2 style="color: #d63031;">💀 敗者懲罰</h2>
+                <div class="landing-card" style="background: #2d3436; border: 2px dashed #fab1a0; padding:20px;">
+                    <h2 id="punishment-text" style="color:#fab1a0; margin:0;">?</h2>
+                </div>
+                <button id="roll-btn" onclick="rollPunishment()">🎲 隨機抽取懲罰</button>
+                <button id="reroll-btn" class="btn-mode hidden" style="color: #d63031; border-color:#d63031;" onclick="rerollPunishment()">🔄 救命！再抽一次</button>
+            </div>
+            <div style="display: flex; gap: 10px; margin-top: 20px;">
+                <button class="btn-mode" style="background:var(--primary); color:white; border:none; flex:2;" onclick="replaySamePlayers()">🔄 再戰一局</button>
+                <button class="btn-mode" style="flex:1;" onclick="location.reload()">🆕 離開</button>
+            </div>
+        </div>
+
+        <!-- ================= 伴侶模式 (Couple Mode) ================= -->
+
+        <div id="setup-couple-screen" class="setup-card hidden">
+            <h2 style="color: var(--primary);">👩‍❤️‍👨 伴侶設定</h2>
+            <input type="text" id="cp-name-1" class="name-input" placeholder="伴侶 A (先攻)">
+            <input type="text" id="cp-name-2" class="name-input" placeholder="伴侶 B (後攻)">
+            <button class="btn-love-start" onclick="goToVows()">下一步</button>
+            <button class="btn-mode" style="margin-top:10px; border:none;" onclick="location.reload()">回首頁</button>
+        </div>
+
+        <div id="vow-screen" class="vow-card hidden">
+            <h2 style="color: var(--primary);">💍 遊戲前誓言</h2>
+            <div class="vow-text">
+                「我們承諾，<br>
+                在接下來的 40 個問題裡，<br>
+                不評判、不防衛、真誠傾聽。<br>
+                無論聽到什麼，<br>
+                都先接納彼此的感受，<br>
+                因為愛，是深深的理解。」
+            </div>
+            <button class="btn-love-start" onclick="startCoupleGame()">我們準備好了 ❤️</button>
+        </div>
+
+        <div id="couple-game-screen" class="hidden">
+            <div class="status-bar">
+                <!-- 這裡的標籤會動態更新 -->
+                <div><span id="couple-level-badge" style="background:var(--primary); color:white; padding:4px 10px; border-radius:10px;">⭐ 第一階段</span></div>
+                <span id="couple-progress">0/40</span>
+            </div>
+
+            <div class="flip-card-container" id="couple-card-container" onclick="flipCoupleCard()">
+                <div class="flip-card-inner">
+                    <div class="flip-card-front love-front">
+                        <span class="turn-indicator" id="couple-turn-text">點擊翻牌</span>
+                        <h2 style="font-size: 60px; margin: 0;">💌</h2>
+                        <p style="margin-top: 15px; font-weight: bold;">點擊翻開靈魂卡牌</p>
+                    </div>
+                    <!-- 背面：會根據 Level 變色 -->
+                    <div class="flip-card-back love-back" id="love-card-back">
+                        <div class="level-title-badge" id="q-stars">⭐ 一星連結</div>
+                        <p class="couple-q-text" id="couple-q-text">問題載入中...</p>
+                        <p class="couple-sub-text" id="couple-sub-text"></p>
+                    </div>
+                </div>
+            </div>
+
+            <button class="btn-love-start" onclick="nextCoupleCard()">下一張卡牌 ➡️</button>
+            <button class="btn-mode" style="margin-top:15px; font-size:14px;" onclick="location.reload()">結束對話</button>
+        </div>
+
+        <div id="couple-end-screen" class="end-card hidden">
+            <h2 style="color: var(--primary);">🎉 旅程完成</h2>
+            <div style="background: #fff0f6; padding: 30px 20px; border-radius: 20px; border: 2px dashed #fd79a8; margin: 20px 0;">
+                <p class="blessing-quote" id="blessing-text">"..."</p>
+                <span class="blessing-author" id="blessing-author">-</span>
+            </div>
+            <button class="btn-love-start" onclick="location.reload()">💖 帶著愛回到生活</button>
+        </div>
+
+    </div>
+
+    <script>
+        // ================= 全域變數 =================
+        let players = [], easyDeck = [], hardDeck = [];
+        let currentPlayerIndex = 0, currentRound = 1, currentMultiplier = 1;
+        let currentMode = "NORMAL", selectedTargetPlayerIndex = -1; 
+        let hasRerolled = false, maxRounds = 3; 
+
+        // 伴侶模式變數
+        let coupleNames = [], coupleDecks = { lvl1: [], lvl2: [], lvl3: [], lvl4: [] };
+        let currentCoupleLevel = 1, coupleQuestionCount = 0, isCoupleFlipped = false, currentSpeakerIndex = 0;
+
+        // ================= 題庫資料 =================
+        const easyQuestions = ["如果你能擁有一種超能力，你會選什麼？", "你小時候最喜歡的卡通或玩具是什麼？", "如果明天是世界末日，最後一餐想吃什麼？", "分享一個你最近覺得很開心的小事情。", "如果你中了樂透頭獎，第一件事會做什麼？", "你最想去哪個國家旅遊？為什麼？", "你覺得自己像哪種動物？為什麼？", "如果可以跟一位名人共進晚餐，你會選誰？", "你做過最奇怪的夢是什麼？", "你有什麼不為人知的奇怪小習慣嗎？", "如果你的生活是一部電影，片名會叫什麼？", "你最喜歡的季節是哪個？為什麼？", "分享一部你重複看過最多次的電影。", "如果你可以瞬間學會一項技能，那會是什麼？", "你手機裡最捨不得刪的一張照片是什麼？", "如果可以把一種食物變成零熱量，你會選什麼？", "你洗澡的時候會唱歌嗎？最近唱哪首？", "如果你的寵物會說話，牠會跟你說什麼？", "你最喜歡的便利商店食物是什麼？", "如果可以回到學生時期，你最想重修哪門課？"];
+        const hardQuestions = ["你人生中最後悔的一件事是什麼？", "你覺得「愛」的定義是什麼？", "如果有時光機，你想回到過去改變哪個時刻？", "你最害怕失去什麼？", "你覺得自己最大的優點和缺點分別是什麼？", "什麼樣的行為會讓你瞬間對一個人失去信任？", "你覺得 10 年後的自己會是什麼樣子？", "你曾經因為誤會而失去過一個朋友嗎？", "如果可以知道自己什麼時候會死，你會想知道嗎？", "你覺得錢比較重要，還是自由比較重要？", "你人生中受過最大的打擊是如何走出來的？", "你覺得自己在感情中通常扮演什麼樣的角色？", "有什麼話是你一直想對某人說，卻沒說出口的？", "你覺得什麼樣的生活才算「成功」？", "如果可以復活一位已故的親友對話 5 分鐘，你會選誰？", "你覺得自己是一個好相處的人嗎？為什麼？", "你曾經為了討好別人而改變自己嗎？", "你覺得「精神出軌」和「肉體出軌」哪個更嚴重？", "你人生中最大的恐懼是什麼？", "你覺得自己最像父母的哪個地方？"];
+        const inGameDares = ["模仿一種動物叫聲", "誇獎一位玩家1分鐘", "做鬼臉自拍", "公開手機第10張照片", "用屁股寫字", "對牆壁告白30秒", "跳奇怪的舞20秒", "做10個伏地挺身", "公開最近搜尋紀錄", "含水聽笑話"];
+        const endGamePunishments = ["讓第一名畫臉", "請大家喝飲料", "模仿第一名動作", "換醜照頭貼24hr", "深情對視30秒", "大聲說第一名優點", "做20個伏地挺身", "公開最近一則訊息"];
+
+        const coupleQuestionsData = {
+            lvl1: ["第一次見到我的時候，你對我的第一印象是什麼？", "我們在一起最讓你大笑的回憶是什麼？", "你最喜歡我身體的哪一個部位？為什麼？", "如果我們可以一起去世界任何地方旅行一個月，你想去哪裡？", "你覺得我們兩個誰比較會賴床？", "分享一個你小時候的糗事給我聽。", "你覺得我做過最貼心的一件事情是什麼？", "如果我們一起養寵物，你覺得我們會養什麼？名字叫什麼？", "你最喜歡我們一起吃的哪一頓飯？", "如果明天是世界末日，我們最後一天要怎麼過？", "你覺得我的口頭禪是什麼？", "你最喜歡我穿什麼樣的衣服？", "我們剛開始約會時，你有沒有什麼事情是不敢告訴我的？", "你覺得我們最像哪一對電影或劇中的情侶？", "如果我要送你一份驚喜禮物，什麼東西會讓你最開心？", "你覺得我生氣的時候像什麼動物？", "我們之間有沒有什麼專屬的默契或暗號？", "你最懷念我們剛在一起時的什麼感覺？", "如果我們可以交換靈魂一天，你最想用我的身體做什麼？", "你覺得我們兩個誰比較浪漫？舉個例子。", "分享一張你手機裡最喜歡的我們的合照（現在找出來）。", "用三個形容詞形容我們的關係。"],
+            lvl2: ["在「肯定的言語、服務的行動、真心的禮物、精心的時刻、身體的接觸」中，你覺得哪一種最能讓你感到被愛？", "當我們發生衝突時，你希望我怎麼做能讓你比較好受？", "你覺得在一段關係中，「誠實」和「善意的謊言」界線在哪裡？", "你覺得我們現在的財務分配方式讓你感到舒服嗎？", "你心目中理想的「週末生活」長什麼樣子？我們現在有達到嗎？", "你覺得自己在感情中，比較像「照顧者」還是「被照顧者」？", "有什麼事情是你覺得我為你做，是理所當然，但其實應該要感謝的？", "你覺得「個人空間」對你來說有多重要？我給你的空間足夠嗎？", "在我們未來的藍圖裡，有什麼目標是你覺得我們必須一起達成的？", "你覺得我們在溝通上最大的障礙是什麼？", "如果有一天我們必須遠距離戀愛，你覺得我們能撐過去嗎？", "你覺得「性」在我們關係中的重要性佔幾分（1-10）？為什麼？", "你曾經因為我做的某件事而感到受傷，但卻沒有告訴我嗎？", "你覺得我們對待家人的方式，有什麼不一樣的地方？", "在你的成長過程中，父母的關係如何影響了你的愛情觀？", "你覺得我在你朋友們眼中的形象是什麼？", "如果我們吵架了，誰通常比較容易先低頭？你覺得這樣公平嗎？", "有什麼興趣是你希望我們可以一起培養的？", "你覺得我們最近一次深層的對話是什麼時候？", "對於「異性朋友」的界線，你的標準是什麼？", "你覺得我最支持你夢想的時刻是什麼時候？", "如果可以改變我的一個缺點，你希望是什麼？（請溫柔地說）"],
+            lvl3: ["有什麼恐懼是你從未告訴過我，但卻深深影響著你的？", "在我們的性生活中，有什麼是你一直想嘗試但不敢開口的？", "你覺得自己最脆弱的一面是什麼？你願意讓我看見嗎？", "如果我們今天就必須分開，你會有什麼遺憾？", "你曾經懷疑過我們是否適合走下去嗎？是在什麼時候？", "你覺得我真的「懂」你嗎？在哪個方面你覺得我還不夠懂？", "你人生中最大的不安全感來自哪裡？我能怎麼幫你？", "有什麼事情是你覺得自己永遠無法原諒的？", "你覺得我們之間的「信任感」是 100% 嗎？如果不是，缺的那一點點是什麼？", "在什麼時刻，你會覺得自己是孤單的，即使我在你身邊？", "你覺得我們能接受彼此最醜陋、最不堪的一面嗎？", "如果有來生，你還會選擇跟我在一起嗎？為什麼？", "你覺得愛是一種「感覺」還是一種「決定」？我們現在處於哪個階段？", "你最害怕我變成什麼樣子？", "有什麼秘密是你打算帶進墳墓，連我都不能知道的？（可以選擇不說，但要承認有）", "你覺得我們讓彼此成為了更好的人嗎？具體是在哪方面？", "如果我遭遇意外殘疾或生重病，你誠實地說，你會留下來照顧我嗎？", "你覺得我們關係中，最缺乏的「養分」是什麼？", "什麼樣的背叛是你絕對無法容忍的？", "你覺得自己在我也許不知道的時候，犧牲了什麼？", "看著我的眼睛 10 秒鐘，告訴我你現在看到了什麼？", "對現在的我說一句你藏在心裡最深的話。"],
+            lvl4: ["給對方一個長達 10 秒的擁抱，並在耳邊說「我在你身邊」。", "你通常怎麼暗示我今晚想要一場性愛？如果沒有，你希望我們有什麼暗號？", "請幫我按摩肩膀 3 分鐘，過程中不能說話，只能感受。", "輕輕親吻我最敏感的部位（脖子、耳朵或手心）。", "我們來深情對視 1 分鐘，並握著彼此的手。", "在我耳邊輕聲說一句你平常不敢說的肉麻情話。", "一邊觸摸我的臉，一邊描述你最喜歡我的哪個五官。", "請用「湯匙式」擁抱姿勢抱著我 30 秒。", "把頭靠在我的胸口，聽聽我的心跳聲。", "輕輕親吻我的額頭，這代表著疼愛。", "牽起我的手，親吻我的手背，像騎士或公主一樣。", "你覺得我穿什麼樣的衣服（或不穿）最讓你興奮？", "分享一個你曾經有過關於我的性幻想（尺度由你決定）。", "讓我閉上眼睛，用你的手指輕輕劃過我的嘴唇。", "我們來跳一支慢舞，不需要音樂，只要抱著彼此搖擺。", "幫我輕輕抓背，這會讓我感到放鬆。", "對著我的耳朵輕輕吹氣，看我會有什麼反應。", "把你的手放在我的大腿上，維持到下一題。", "試著用「公主抱」抱起我（如果太重，就讓我坐在你腿上）。", "給對方一個深情的吻，直到我們都喘不過氣。", "你覺得我們下次親密的時候，可以嘗試什麼新花樣？", "睡前給對方一個「晚安吻」，並約定今晚要抱著睡。"]
+        };
+
+        const loveBlessings = [
+            { text: "愛不只是一種感覺，它是一種藝術，需要知識與努力。", author: "埃里希·佛洛姆" },
+            { text: "成熟的愛是：『我需要你，因為我愛你。』", author: "埃里希·佛洛姆" },
+            { text: "愛是對我們所愛之人的生命與成長，積極的關懷。", author: "埃里希·佛洛姆" },
+            { text: "愛一個人不僅是強烈的感情，它是一項決定，一個承諾。", author: "埃里希·佛洛姆" },
+            { text: "愛的弔詭在於：兩個人合而為一，卻又同時保持著兩個獨立的個體。", author: "埃里希·佛洛姆" },
+            { text: "給予比接受更快樂，因為在給予中，我體驗到了我的生命力。", author: "埃里希·佛洛姆" },
+            { text: "尊重意味著有能力如實地看待一個人，並意識到他獨特的個性。", author: "埃里希·佛洛姆" },
+            { text: "愛是人與人之間唯一的理智且令人滿意的答案。", author: "埃里希·佛洛姆" },
+            { text: "如果我真的愛一個人，我也會愛所有人，愛這個世界。", author: "埃里希·佛洛姆" },
+            { text: "愛是一個持續的挑戰；它不是一個休息的地方，而是一個一起成長的過程。", author: "埃里希·佛洛姆" }
+        ];
+
+        // ================= 邏輯控制 =================
+
+        function goToSetupCount() { document.getElementById('landing-screen').classList.add('hidden'); document.getElementById('setup-count-screen').classList.remove('hidden'); }
+        
+        function goToSetupNames() {
+            const count = document.getElementById('player-count').value;
+            if (!count || count < 2) { alert("至少需要 2 位玩家喔！"); return; }
+            const container = document.getElementById('name-inputs-container'); container.innerHTML = '';
+            for(let i=1; i<=count; i++) {
+                const input = document.createElement('input'); input.type = 'text'; input.className = 'name-input'; input.placeholder = `玩家 ${i} 的名字`; input.id = `pname-${i}`; container.appendChild(input);
+            }
+            document.getElementById('setup-count-screen').classList.add('hidden'); document.getElementById('setup-names-screen').classList.remove('hidden');
+        }
+
+        // --- 派對模式邏輯 ---
+        function startGame(rounds) {
+            maxRounds = rounds;
+            const count = document.getElementById('player-count').value;
+            players = [];
+            for(let i=1; i<=count; i++) {
+                let name = document.getElementById(`pname-${i}`).value;
+                if(!name) name = `玩家 ${i}`;
+                players.push({ name: name, score: 0 });
+            }
+            currentRound = 1; currentPlayerIndex = 0; hasRerolled = false;
+            easyDeck = shuffle([...easyQuestions]); hardDeck = shuffle([...hardQuestions]);
+            document.getElementById('setup-names-screen').classList.add('hidden'); document.getElementById('game-screen').classList.remove('hidden');
+            updateStatus();
+        }
+
+        function drawPartyCard() {
+            currentMultiplier = 1; currentMode = "NORMAL"; selectedTargetPlayerIndex = -1;
+            document.getElementById('sub-card').classList.add('hidden');
+            document.getElementById('winner-selector').classList.add('hidden');
+            document.getElementById('score-buttons').classList.remove('hidden');
+            document.getElementById('dare-buttons').classList.add('hidden');
+            document.getElementById('speed-hint').classList.add('hidden');
+
+            let mainText = "", subText = "", tagText = "", tagClass = "";
+
+            if (currentRound > 1 && Math.random() < 0.15) {
+                const rand = Math.random();
+                if (rand < 0.33) {
+                    currentMode = "INVEST"; mainText = "🤝 投資卡 (共贏)"; subText = getQuestion("hard"); tagText = "⚡ 隨機事件"; tagClass = "tag-event";
+                    document.getElementById('sub-card').classList.remove('hidden'); document.getElementById('sub-q-text').innerText = subText;
+                    showPlayerSelector("你要投資誰來回答？");
+                } else if (rand < 0.66) {
+                    currentMode = "SPEED"; mainText = "⚡ 搶答卡 (手速)"; subText = getQuestion("hard"); tagText = "⚡ 隨機事件"; tagClass = "tag-event";
+                    document.getElementById('speed-hint').classList.remove('hidden');
+                    document.getElementById('sub-card').classList.remove('hidden'); document.getElementById('sub-q-text').innerText = subText;
+                    showPlayerSelector("剛才誰最快舉手？");
+                } else {
+                    currentMode = "DARE"; mainText = "😈 大冒險"; subText = inGameDares[Math.floor(Math.random() * inGameDares.length)]; tagText = "⚡ 隨機事件"; tagClass = "tag-event";
+                    document.getElementById('score-buttons').classList.add('hidden'); document.getElementById('dare-buttons').classList.remove('hidden');
+                    document.getElementById('sub-card').classList.remove('hidden'); document.getElementById('sub-q-text').innerText = subText; document.getElementById('sub-q-text').style.color = "#d63031";
+                }
+            } else {
+                let isEasyRound = (maxRounds === 3 && currentRound === 1) || (maxRounds === 5 && currentRound <= 2);
+                if (isEasyRound) { mainText = getQuestion("easy"); tagText = "🟢 破冰 (簡單)"; tagClass = "tag-easy"; } 
+                else { mainText = getQuestion("hard"); tagText = "🔴 靈魂 (深度)"; tagClass = "tag-hard"; }
+            }
+
+            document.getElementById('q-text').innerText = mainText;
+            document.getElementById('q-tag').innerText = tagText;
+            document.getElementById('q-tag').className = `tag ${tagClass}`;
+            document.getElementById('party-card-container').classList.add('flipped');
+            setTimeout(() => { document.getElementById('party-controls').classList.remove('hidden'); }, 300);
+        }
+
+        function getQuestion(type) {
+            if (type === "easy") { if (easyDeck.length === 0) easyDeck = shuffle([...easyQuestions]); return easyDeck.pop(); }
+            else { if (hardDeck.length === 0) hardDeck = shuffle([...hardQuestions]); return hardDeck.pop(); }
+        }
+        
+        function showPlayerSelector(title) {
+            document.getElementById('winner-selector').classList.remove('hidden');
+            const container = document.getElementById('player-buttons'); container.innerHTML = "";
+            players.forEach((p, idx) => {
+                const btn = document.createElement('button'); btn.className = 'p-btn'; btn.innerText = p.name;
+                btn.style.border = "1px solid #fff"; btn.style.color = "#fff";
+                btn.onclick = () => { selectedTargetPlayerIndex = idx; document.querySelectorAll('.p-btn').forEach(b => b.style.background = "transparent"); btn.style.background = "var(--primary)"; };
+                container.appendChild(btn);
+            });
+        }
+        
+        function submitScore(score) {
+            if ((currentMode === "SPEED" || currentMode === "INVEST") && selectedTargetPlayerIndex === -1) { alert("請先點選玩家！"); return; }
+            let finalScore = score * currentMultiplier;
+            if (currentMode === "SPEED") { players[selectedTargetPlayerIndex].score += finalScore; alert(`${players[selectedTargetPlayerIndex].name} 獲得 ${finalScore} 分！`); } 
+            else if (currentMode === "INVEST") { players[currentPlayerIndex].score += finalScore; if(score === 3) alert("眼光精準！投資成功！"); } 
+            else if (currentMode === "DARE") { players[currentPlayerIndex].score += finalScore; } 
+            else { players[currentPlayerIndex].score += finalScore; }
+            document.getElementById('party-card-container').classList.remove('flipped');
+            document.getElementById('party-controls').classList.add('hidden');
+            nextTurn();
+        }
+
+        function nextTurn() {
+            currentPlayerIndex++; if (currentPlayerIndex >= players.length) { currentPlayerIndex = 0; currentRound++; }
+            if (currentRound > maxRounds) endGame(); else { updateStatus(); }
+        }
+        
+        function updateStatus() {
+            document.getElementById('round-badge').innerText = `R${currentRound}`; document.getElementById('player-display').innerText = `輪到: ${players[currentPlayerIndex].name}`;
+            const roundTheme = document.getElementById('round-theme');
+            let isEasyRound = (maxRounds === 3 && currentRound === 1) || (maxRounds === 5 && currentRound <= 2);
+            if (isEasyRound) { roundTheme.innerText = "破冰暖身"; } else { roundTheme.innerText = "靈魂拷問"; }
+        }
+
+        function endGame() {
+            document.getElementById('game-screen').classList.add('hidden'); document.getElementById('result-screen').classList.remove('hidden');
+            players.sort((a, b) => b.score - a.score);
+            const board = document.getElementById('scoreboard'); let html = ''; const lowestScore = players[players.length - 1].score;
+            players.forEach((p, index) => {
+                let rankClass = '', icon = '👤';
+                if (index === 0) icon = '🥇'; else if (index === 1) icon = '🥈'; else if (index === 2) icon = '🥉';
+                if (p.score === lowestScore) { rankClass = 'loser'; icon = '💀'; }
+                html += `<div class="rank-item ${rankClass}"><span>${icon} ${p.name}</span><span class="rank-score">${p.score}</span></div>`;
+            });
+            board.innerHTML = html;
+            document.getElementById('punishment-section').classList.remove('hidden');
+        }
+        
+        function rollPunishment() {
+            const pText = document.getElementById('punishment-text'); const rollBtn = document.getElementById('roll-btn'); const rerollBtn = document.getElementById('reroll-btn');
+            pText.innerText = "抽取中..."; rollBtn.disabled = true; let count = 0;
+            let interval = setInterval(() => {
+                pText.innerText = endGamePunishments[Math.floor(Math.random() * endGamePunishments.length)]; count++;
+                if (count > 10) { clearInterval(interval); rollBtn.innerText = "🎲 再抽一次 (無效)"; rollBtn.classList.add('hidden'); if (!hasRerolled) { rerollBtn.classList.remove('hidden'); } }
+            }, 100);
+        }
+        function rerollPunishment() {
+            if (hasRerolled) return; hasRerolled = true;
+            const pText = document.getElementById('punishment-text'); const rerollBtn = document.getElementById('reroll-btn');
+            pText.innerText = "救命抽取中..."; rerollBtn.disabled = true; let count = 0;
+            let interval = setInterval(() => { pText.innerText = endGamePunishments[Math.floor(Math.random() * endGamePunishments.length)]; count++; if (count > 10) { clearInterval(interval); rerollBtn.classList.add('hidden'); } }, 100);
+        }
+        function replaySamePlayers() {
+            document.getElementById('result-screen').classList.add('hidden'); document.getElementById('setup-names-screen').classList.remove('hidden');
+            document.getElementById('punishment-section').classList.add('hidden'); document.getElementById('punishment-text').innerText = "?";
+            document.getElementById('roll-btn').classList.remove('hidden'); document.getElementById('roll-btn').disabled = false; document.getElementById('roll-btn').innerText = "🎲 隨機抽取懲罰";
+            document.getElementById('reroll-btn').classList.add('hidden'); document.getElementById('reroll-btn').disabled = false;
+        }
+
+        // ================= 伴侶模式邏輯 =================
+
+        function goToCoupleSetup() {
+            document.body.classList.add('love-mode');
+            document.getElementById('landing-screen').classList.add('hidden');
+            document.getElementById('setup-couple-screen').classList.remove('hidden');
+        }
+
+        function goToVows() {
+            const n1 = document.getElementById('cp-name-1').value || "親愛的 A";
+            const n2 = document.getElementById('cp-name-2').value || "親愛的 B";
+            coupleNames = [n1, n2];
+            document.getElementById('setup-couple-screen').classList.add('hidden');
+            document.getElementById('vow-screen').classList.remove('hidden');
+        }
+
+        function startCoupleGame() {
+            coupleDecks.lvl1 = shuffle([...coupleQuestionsData.lvl1]);
+            coupleDecks.lvl2 = shuffle([...coupleQuestionsData.lvl2]);
+            coupleDecks.lvl3 = shuffle([...coupleQuestionsData.lvl3]);
+            coupleDecks.lvl4 = shuffle([...coupleQuestionsData.lvl4]);
+            currentCoupleLevel = 1; coupleQuestionCount = 0; currentSpeakerIndex = 0; isCoupleFlipped = false;
+            document.getElementById('vow-screen').classList.add('hidden');
+            document.getElementById('couple-game-screen').classList.remove('hidden');
+            prepareNextCoupleCard();
+        }
+
+        function prepareNextCoupleCard() {
+            if (coupleQuestionCount >= 40) { showCoupleEnding(); return; }
+
+            let nextCount = coupleQuestionCount + 1;
+            if (nextCount <= 10) currentCoupleLevel = 1;
+            else if (nextCount <= 20) currentCoupleLevel = 2;
+            else if (nextCount <= 30) currentCoupleLevel = 3;
+            else currentCoupleLevel = 4;
+
+            let qText = "", stars = "", subText = "";
+            let deck = [];
+            
+            const badge = document.getElementById('couple-level-badge');
+            const cardBack = document.getElementById('love-card-back');
+            
+            // 重置卡片背景色 class
+            cardBack.className = 'flip-card-back love-back';
+
+            if (currentCoupleLevel === 1) {
+                deck = coupleDecks.lvl1; stars = "⭐ 一星連結";
+                badge.innerText = "⭐ 輕鬆破冰"; badge.style.background = "#00b894";
+                cardBack.classList.add('card-lvl-1');
+            } else if (currentCoupleLevel === 2) {
+                deck = coupleDecks.lvl2; stars = "⭐⭐ 二星探索";
+                badge.innerText = "⭐⭐ 價值與愛"; badge.style.background = "#0984e3";
+                cardBack.classList.add('card-lvl-2');
+            } else if (currentCoupleLevel === 3) {
+                deck = coupleDecks.lvl3; stars = "⭐⭐⭐ 三星靈魂";
+                badge.innerText = "⭐⭐⭐ 靈魂赤裸"; badge.style.background = "#6c5ce7";
+                cardBack.classList.add('card-lvl-3');
+            } else {
+                deck = coupleDecks.lvl4; stars = "⭐⭐⭐⭐ 四星親密";
+                badge.innerText = "⭐⭐⭐⭐ 親密接觸"; badge.style.background = "#d63031";
+                cardBack.classList.add('card-lvl-4');
+            }
+
+            if (deck.length === 0) qText = "（題目已抽完，請給對方一個吻）"; else qText = deck.pop();
+            
+            const speaker = coupleNames[currentSpeakerIndex];
+            subText = `(請 ${speaker} 執行/回答)`;
+            currentSpeakerIndex = (currentSpeakerIndex + 1) % 2;
+
+            document.getElementById('q-stars').innerText = stars;
+            document.getElementById('couple-q-text').innerText = qText;
+            document.getElementById('couple-sub-text').innerText = subText;
+            document.getElementById('couple-turn-text').innerText = `輪到: ${speaker}`;
+            document.getElementById('couple-progress').innerText = `${coupleQuestionCount}/40`;
+        }
+
+        function flipCoupleCard() {
+            const container = document.getElementById('couple-card-container');
+            if (isCoupleFlipped) { container.classList.remove('flipped'); isCoupleFlipped = false; } 
+            else { container.classList.add('flipped'); isCoupleFlipped = true; }
+        }
+
+        function nextCoupleCard() {
+            const container = document.getElementById('couple-card-container');
+            if (isCoupleFlipped) {
+                container.classList.remove('flipped'); isCoupleFlipped = false;
+                setTimeout(() => { coupleQuestionCount++; prepareNextCoupleCard(); }, 600);
+            } else {
+                coupleQuestionCount++; prepareNextCoupleCard();
+            }
+        }
+
+        function showCoupleEnding() {
+            document.getElementById('couple-game-screen').classList.add('hidden');
+            document.getElementById('couple-end-screen').classList.remove('hidden');
+            const blessing = loveBlessings[Math.floor(Math.random() * loveBlessings.length)];
+            document.getElementById('blessing-text').innerText = `"${blessing.text}"`;
+            document.getElementById('blessing-author').innerText = `- ${blessing.author}`;
+        }
+
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) { randomIndex = Math.floor(Math.random() * currentIndex); currentIndex--; [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]]; }
+            return array;
+        }
+    </script>
+</body>
+</html>
