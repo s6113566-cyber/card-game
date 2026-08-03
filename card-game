@@ -47,7 +47,7 @@
             background-attachment: fixed;
             margin: 0; padding: 20px; padding-bottom: 60px;
             display: flex; flex-direction: column; align-items: center;
-            min-height: 100vh; color: var(--text-main);
+            min-height: 100vh; min-height: 100dvh; color: var(--text-main);
             box-sizing: border-box; transition: all 0.8s ease-in-out;
         }
 
@@ -89,6 +89,10 @@
             box-shadow: 0 4px 15px rgba(0,0,0,0.2); transition: transform 0.2s;
         }
         button:active { transform: scale(0.96); }
+        button:focus-visible, input:focus-visible, [role="button"]:focus-visible {
+            outline: 3px solid var(--primary); outline-offset: 3px;
+        }
+        button:disabled { cursor: not-allowed; opacity: 0.55; transform: none; }
         .btn-mode { background: transparent; border: 1px solid var(--text-sub); color: var(--text-sub); box-shadow: none; }
         .btn-love-start { background: linear-gradient(45deg, #ff9a9e 0%, #fad0c4 99%, #fad0c4 100%); color: #fff; }
 
@@ -193,11 +197,22 @@
         .tag-event { background-color: #f1c40f; color: #333; }
 
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        @media (max-width: 480px) {
+            body { padding: 12px; padding-bottom: 50px; }
+            .landing-card, .setup-card, .vow-card, .end-card { padding: 30px 20px; }
+            .flip-card-container { height: min(420px, 62dvh); min-height: 360px; }
+            .q-text-style, .couple-q-text { font-size: 20px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+        }
     </style>
 </head>
 <body>
 
-    <div class="watermark">Designed by 刁民工作訪</div>
+    <div class="watermark">Designed by 刁民工作坊</div>
 
     <div class="container">
         
@@ -224,7 +239,7 @@
         
         <div id="setup-count-screen" class="setup-card hidden">
             <h2 style="color: var(--primary);">👥 玩家人數</h2>
-            <br><input type="number" id="player-count" placeholder="例如: 4" min="2">
+            <br><input type="number" id="player-count" placeholder="例如: 4" min="2" max="12" inputmode="numeric" aria-label="玩家人數">
             <button onclick="goToSetupNames()">下一步</button>
             <button class="btn-mode" style="margin-top:10px; border:none;" onclick="location.reload()">回首頁</button>
         </div>
@@ -265,7 +280,7 @@
             <!-- 派對控制區 -->
             <div id="party-controls" class="hidden">
                 <div id="winner-selector" class="hidden" style="margin-bottom:10px;">
-                    <p style="font-size:14px; color:var(--text-sub);">選擇目標：</p>
+                    <p id="winner-selector-title" style="font-size:14px; color:var(--text-sub);">選擇目標：</p>
                     <div id="player-buttons" style="display:flex; flex-wrap:wrap; gap:5px; justify-content:center;"></div>
                 </div>
 
@@ -330,7 +345,7 @@
                 <span id="couple-progress">0/40</span>
             </div>
 
-            <div class="flip-card-container" id="couple-card-container" onclick="flipCoupleCard()">
+            <div class="flip-card-container" id="couple-card-container" role="button" tabindex="0" aria-label="翻開伴侶問題卡" aria-pressed="false" onclick="flipCoupleCard()" onkeydown="handleCoupleCardKey(event)">
                 <div class="flip-card-inner">
                     <div class="flip-card-front love-front">
                         <span class="turn-indicator" id="couple-turn-text">點擊翻牌</span>
@@ -346,7 +361,7 @@
                 </div>
             </div>
 
-            <button class="btn-love-start" onclick="nextCoupleCard()">下一張卡牌 ➡️</button>
+            <button id="couple-next-btn" class="btn-love-start" onclick="nextCoupleCard()" disabled>請先翻牌</button>
             <button class="btn-mode" style="margin-top:15px; font-size:14px;" onclick="location.reload()">結束對話</button>
         </div>
 
@@ -403,8 +418,8 @@
         function goToSetupCount() { document.getElementById('landing-screen').classList.add('hidden'); document.getElementById('setup-count-screen').classList.remove('hidden'); }
         
         function goToSetupNames() {
-            const count = document.getElementById('player-count').value;
-            if (!count || count < 2) { alert("至少需要 2 位玩家喔！"); return; }
+            const count = Number(document.getElementById('player-count').value);
+            if (!Number.isInteger(count) || count < 2 || count > 12) { alert("請輸入 2～12 位玩家！"); return; }
             const container = document.getElementById('name-inputs-container'); container.innerHTML = '';
             for(let i=1; i<=count; i++) {
                 const input = document.createElement('input'); input.type = 'text'; input.className = 'name-input'; input.placeholder = `玩家 ${i} 的名字`; input.id = `pname-${i}`; container.appendChild(input);
@@ -435,6 +450,7 @@
             document.getElementById('score-buttons').classList.remove('hidden');
             document.getElementById('dare-buttons').classList.add('hidden');
             document.getElementById('speed-hint').classList.add('hidden');
+            document.getElementById('sub-q-text').style.color = "#fff";
 
             let mainText = "", subText = "", tagText = "", tagClass = "";
 
@@ -474,6 +490,7 @@
         
         function showPlayerSelector(title) {
             document.getElementById('winner-selector').classList.remove('hidden');
+            document.getElementById('winner-selector-title').innerText = title;
             const container = document.getElementById('player-buttons'); container.innerHTML = "";
             players.forEach((p, idx) => {
                 const btn = document.createElement('button'); btn.className = 'p-btn'; btn.innerText = p.name;
@@ -510,14 +527,23 @@
         function endGame() {
             document.getElementById('game-screen').classList.add('hidden'); document.getElementById('result-screen').classList.remove('hidden');
             players.sort((a, b) => b.score - a.score);
-            const board = document.getElementById('scoreboard'); let html = ''; const lowestScore = players[players.length - 1].score;
+            const board = document.getElementById('scoreboard');
+            board.replaceChildren();
+            const lowestScore = players[players.length - 1].score;
             players.forEach((p, index) => {
                 let rankClass = '', icon = '👤';
                 if (index === 0) icon = '🥇'; else if (index === 1) icon = '🥈'; else if (index === 2) icon = '🥉';
                 if (p.score === lowestScore) { rankClass = 'loser'; icon = '💀'; }
-                html += `<div class="rank-item ${rankClass}"><span>${icon} ${p.name}</span><span class="rank-score">${p.score}</span></div>`;
+                const item = document.createElement('div');
+                item.className = `rank-item ${rankClass}`;
+                const name = document.createElement('span');
+                name.textContent = `${icon} ${p.name}`;
+                const score = document.createElement('span');
+                score.className = 'rank-score';
+                score.textContent = p.score;
+                item.append(name, score);
+                board.appendChild(item);
             });
-            board.innerHTML = html;
             document.getElementById('punishment-section').classList.remove('hidden');
         }
         
@@ -615,22 +641,37 @@
             document.getElementById('couple-q-text').innerText = qText;
             document.getElementById('couple-sub-text').innerText = subText;
             document.getElementById('couple-turn-text').innerText = `輪到: ${speaker}`;
-            document.getElementById('couple-progress').innerText = `${coupleQuestionCount}/40`;
+            document.getElementById('couple-progress').innerText = `${nextCount}/40`;
+            document.getElementById('couple-next-btn').disabled = true;
+            document.getElementById('couple-next-btn').innerText = "請先翻牌";
         }
 
         function flipCoupleCard() {
             const container = document.getElementById('couple-card-container');
-            if (isCoupleFlipped) { container.classList.remove('flipped'); isCoupleFlipped = false; } 
-            else { container.classList.add('flipped'); isCoupleFlipped = true; }
+            if (isCoupleFlipped) {
+                container.classList.remove('flipped'); isCoupleFlipped = false;
+            } else {
+                container.classList.add('flipped'); isCoupleFlipped = true;
+            }
+            container.setAttribute('aria-pressed', String(isCoupleFlipped));
+            const nextButton = document.getElementById('couple-next-btn');
+            nextButton.disabled = !isCoupleFlipped;
+            nextButton.innerText = isCoupleFlipped ? "下一張卡牌 ➡️" : "請先翻牌";
+        }
+
+        function handleCoupleCardKey(event) {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                flipCoupleCard();
+            }
         }
 
         function nextCoupleCard() {
             const container = document.getElementById('couple-card-container');
             if (isCoupleFlipped) {
                 container.classList.remove('flipped'); isCoupleFlipped = false;
+                container.setAttribute('aria-pressed', 'false');
                 setTimeout(() => { coupleQuestionCount++; prepareNextCoupleCard(); }, 600);
-            } else {
-                coupleQuestionCount++; prepareNextCoupleCard();
             }
         }
 
